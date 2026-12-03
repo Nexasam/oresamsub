@@ -4,8 +4,6 @@ namespace App\Services\ProductPlans;
 
 use App\Models\Automation;
 use App\Models\AutomationProductPlan;
-use App\Models\Network;
-use App\Models\Product;
 use App\Models\ProductPlan;
 use App\Models\ProductPlanCategory;
 use Illuminate\Support\Facades\DB;
@@ -14,198 +12,218 @@ use Illuminate\Support\Str;
 
 class AirtelSmePlanImportService
 {
-    private const CATEGORY = 'Airtel SME';
+    public const DEFAULT_PROFIT = 40;
 
-    private const PROFIT = 40;
+    public const DEFAULT_VALIDITY_DAYS = 30;
 
-    /** @var array<int, array{provider_plan_id: string, size_mb: int, cost_price: float}> */
-    private const PLANS = [
-        ['provider_plan_id' => '242', 'size_mb' => 100, 'cost_price' => 55.0],
-        ['provider_plan_id' => '277', 'size_mb' => 300, 'cost_price' => 130.0],
-        ['provider_plan_id' => '244', 'size_mb' => 500, 'cost_price' => 225.0],
-        ['provider_plan_id' => '236', 'size_mb' => 1000, 'cost_price' => 450.0],
-        ['provider_plan_id' => '237', 'size_mb' => 2000, 'cost_price' => 900.0],
-        ['provider_plan_id' => '238', 'size_mb' => 5000, 'cost_price' => 2250.0],
-        ['provider_plan_id' => '239', 'size_mb' => 10000, 'cost_price' => 4500.0],
-    ];
+    public const EXAMPLE_PLANS = <<<'PLANS'
+100MB Airtel SME | 100MB | 242 | 55
+300MB Airtel SME | 300MB | 277 | 130
+500MB Airtel SME | 500MB | 244 | 225
+1GB Airtel SME | 1GB | 236 | 450
+2GB Airtel SME | 2GB | 237 | 900
+5GB Airtel SME | 5GB | 238 | 2250
+10GB Airtel SME | 10GB | 239 | 4500
+PLANS;
 
     /** @return array<string, mixed> */
     public function preview(
-        ?string $automationId = null,
-        int $defaultValidityDays = 30,
-        array $validityOverrides = [],
-        array $costOverrides = [],
-        array $profitOverrides = []
-    ): array
-    {
+        ?string $categoryId,
+        ?string $automationId,
+        string $planInput,
+        int $defaultValidityDays = self::DEFAULT_VALIDITY_DAYS,
+        float $defaultProfit = self::DEFAULT_PROFIT
+    ): array {
+        [$plans, $parseErrors] = $this->parsePlanInput($planInput);
+
         return $this->result(
+            $categoryId,
             $automationId,
+            $plans,
             false,
             false,
             $defaultValidityDays,
-            $validityOverrides,
-            $costOverrides,
-            $profitOverrides
+            $defaultProfit,
+            $parseErrors
         );
     }
 
-    /** @return array<string, mixed> */
+    /** @param array<int, array<string, mixed>> $rows */
     public function execute(
-        ?string $automationId = null,
+        string $categoryId,
+        string $automationId,
+        array $rows,
         bool $updateExisting = true,
-        int $defaultValidityDays = 30,
-        array $validityOverrides = [],
-        array $costOverrides = [],
-        array $profitOverrides = []
-    ): array
-    {
+        int $defaultValidityDays = self::DEFAULT_VALIDITY_DAYS,
+        float $defaultProfit = self::DEFAULT_PROFIT
+    ): array {
+        $plans = array_map(fn (array $row): array => [
+            'provider_plan_id' => trim((string) $row['provider_plan_id']),
+            'name' => trim((string) $row['name']),
+            'size_mb' => (int) $row['size_mb'],
+            'cost_price' => round((float) $row['cost_price'], 2),
+            'validity_days' => (int) $row['validity_days'],
+            'profit' => round((float) $row['profit'], 2),
+        ], $rows);
+
         return $this->result(
+            $categoryId,
             $automationId,
+            $plans,
             true,
             $updateExisting,
             $defaultValidityDays,
-            $validityOverrides,
-            $costOverrides,
-            $profitOverrides
+            $defaultProfit
         );
     }
 
-    /** @return array<string, mixed> */
+    /** @return array{0: array<int, array<string, mixed>>, 1: array<int, string>} */
+    public function parsePlanInput(string $input): array
+    {
+        $plans = [];
+        $errors = [];
+        $seenIds = [];
+        $lines = preg_split('/\R/', trim($input)) ?: [];
+
+        foreach ($lines as $lineIndex => $line) {
+            $lineNumber = $lineIndex + 1;
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#')) {
+                continue;
+            }
+
+            $parts = array_map('trim', str_contains($line, '|') ? explode('|', $line) : str_getcsv($line));
+            if (count($parts) !== 4) {
+                $errors[] = "Line {$lineNumber}: expected Name | Size | Plan ID | Cost price.";
+
+                continue;
+            }
+
+            [$name, $size, $providerPlanId, $cost] = $parts;
+            $sizeMb = $this->sizeInMb($size);
+            $numericCost = str_replace([',', '₦', 'NGN', 'ngn'], '', $cost);
+
+            if ($name === '') {
+                $errors[] = "Line {$lineNumber}: plan name is required.";
+            } elseif ($sizeMb === null || $sizeMb < 1) {
+                $errors[] = "Line {$lineNumber}: size must be a number followed by MB or GB.";
+            } elseif ($providerPlanId === '') {
+                $errors[] = "Line {$lineNumber}: provider plan ID is required.";
+            } elseif (! is_numeric($numericCost) || (float) $numericCost < 0) {
+                $errors[] = "Line {$lineNumber}: cost price must be zero or greater.";
+            } elseif (isset($seenIds[$providerPlanId])) {
+                $errors[] = "Line {$lineNumber}: duplicate provider plan ID {$providerPlanId}.";
+            } else {
+                $seenIds[$providerPlanId] = true;
+                $plans[] = [
+                    'name' => $name,
+                    'size_mb' => $sizeMb,
+                    'provider_plan_id' => $providerPlanId,
+                    'cost_price' => round((float) $numericCost, 2),
+                ];
+            }
+        }
+
+        if ($plans === [] && $errors === []) {
+            $errors[] = 'Add at least one plan before previewing the import.';
+        }
+
+        return [$plans, $errors];
+    }
+
+    /** @param array<int, array<string, mixed>> $plans */
     private function result(
+        ?string $categoryId,
         ?string $automationId,
+        array $plans,
         bool $execute,
         bool $updateExisting,
         int $defaultValidityDays,
-        array $validityOverrides,
-        array $costOverrides,
-        array $profitOverrides
-    ): array
-    {
+        float $defaultProfit,
+        array $additionalErrors = []
+    ): array {
         $defaultValidityDays = max(1, min(3650, $defaultValidityDays));
-        $context = $this->context($automationId, $execute);
-        $rows = array_map(
-            fn (array $plan): array => $this->previewRow(
-                $plan,
-                $context,
-                max(1, min(3650, (int) ($validityOverrides[$plan['provider_plan_id']] ?? $defaultValidityDays))),
-                max(0, (float) ($costOverrides[$plan['provider_plan_id']] ?? $plan['cost_price'])),
-                max(0, (float) ($profitOverrides[$plan['provider_plan_id']] ?? self::PROFIT))
-            ),
-            self::PLANS
-        );
+        $defaultProfit = max(0, round($defaultProfit, 2));
+        $context = $this->context($categoryId, $automationId);
+        $context['errors'] = array_merge($context['errors'], $additionalErrors);
 
-        if ($execute && empty($context['errors'])) {
-            $rows = DB::transaction(function () use ($rows, $context, $updateExisting): array {
-                return array_map(
-                    fn (array $row): array => $this->persistRow($row, $context['category'], $context['automation'], $updateExisting),
-                    $rows
-                );
-            });
+        $rows = array_map(function (array $plan) use ($context, $defaultValidityDays, $defaultProfit): array {
+            $validity = max(1, min(3650, (int) ($plan['validity_days'] ?? $defaultValidityDays)));
+            $profit = max(0, round((float) ($plan['profit'] ?? $defaultProfit), 2));
+            $cost = max(0, round((float) $plan['cost_price'], 2));
+            $existing = $context['category'] && $context['automation']
+                ? $this->matchingPlan($context['category'], $context['automation'], $plan['provider_plan_id'])
+                : null;
+
+            return array_merge($plan, [
+                'cost_price' => $cost,
+                'validity_days' => $validity,
+                'profit' => $profit,
+                'selling_price' => round($cost + $profit, 2),
+                'existing_plan_id' => $existing?->id,
+                'status' => $existing ? 'existing' : 'new',
+                'reason' => $existing ? 'matching provider plan already exists' : '',
+            ]);
+        }, $plans);
+
+        if ($execute && $context['errors'] === []) {
+            $rows = DB::transaction(fn (): array => array_map(
+                fn (array $row): array => $this->persistRow($row, $context['category'], $context['automation'], $updateExisting),
+                $rows
+            ));
         }
 
         return [
             'dependencies' => [
-                'network' => $context['network']?->network_name,
-                'product' => $context['product']?->product_name,
-                'category' => $context['category']?->product_plan_category_name ?? self::CATEGORY,
+                'network' => $context['category']?->network?->network_name,
+                'product' => $context['category']?->product?->product_name,
+                'category' => $context['category']?->product_plan_category_name,
                 'automation' => $context['automation']?->automation_name,
             ],
             'errors' => $context['errors'],
-            'warnings' => $context['warnings'],
+            'warnings' => [],
             'rows' => $rows,
             'summary' => $this->summary($rows),
-            'profit' => self::PROFIT,
+            'default_profit' => $defaultProfit,
             'default_validity_days' => $defaultValidityDays,
         ];
     }
 
     /** @return array<string, mixed> */
-    private function context(?string $automationId, bool $execute): array
+    private function context(?string $categoryId, ?string $automationId): array
     {
-        $network = Network::query()->whereRaw('LOWER(network_name) = ?', ['airtel'])->first();
-        $product = Product::query()
-            ->whereRaw('LOWER(slug) = ?', ['data'])
-            ->orWhereRaw('LOWER(product_name) = ?', ['data'])
-            ->first();
-        $automation = filled($automationId)
-            ? Automation::query()->find($automationId)
-            : Automation::query()
-                ->where(function ($query): void {
-                    $query->whereRaw('LOWER(slug) LIKE ?', ['%rossy%'])
-                        ->orWhereRaw('LOWER(automation_name) LIKE ?', ['%rossy%'])
-                        ->orWhereRaw('LOWER(domain_url) LIKE ?', ['%rossytechs.com%']);
-                })
-                ->first();
-
+        $category = filled($categoryId)
+            ? ProductPlanCategory::query()->with(['network', 'product'])->find($categoryId)
+            : null;
+        $automation = filled($automationId) ? Automation::query()->find($automationId) : null;
         $errors = [];
-        $warnings = [];
 
-        if (! $network) {
-            $errors[] = 'Airtel network was not found.';
+        if (filled($categoryId) && ! $category) {
+            $errors[] = 'The selected product plan category was not found.';
         }
-        if (! $product) {
-            $errors[] = 'Data product was not found.';
-        }
-        if (! $automation) {
-            $errors[] = filled($automationId)
-                ? 'The selected Rossytech automation was not found.'
-                : 'Rossytech automation was not found. Select it explicitly below.';
+        if (filled($automationId) && ! $automation) {
+            $errors[] = 'The selected automation was not found.';
         }
 
-        $category = null;
-        if ($network && $product) {
-            $category = ProductPlanCategory::query()
-                ->whereRaw('LOWER(product_plan_category_name) = ?', [Str::lower(self::CATEGORY)])
-                ->where('network_id', $network->id)
-                ->where('product_id', $product->id)
-                ->first();
-
-            if (! $category && $execute && $automation) {
-                $category = ProductPlanCategory::create([
-                    'product_plan_category_name' => self::CATEGORY,
-                    'automation_id' => $automation->id,
-                    'product_id' => $product->id,
-                    'network_id' => $network->id,
-                    'visibility' => '1',
-                    'is_hot_sales' => '0',
-                ]);
-            } elseif (! $category) {
-                $warnings[] = "Category '".self::CATEGORY."' will be created when the import is applied.";
-            }
-        }
-
-        return compact('network', 'product', 'automation', 'category', 'errors', 'warnings');
+        return compact('category', 'automation', 'errors');
     }
 
-    /** @param array{provider_plan_id: string, size_mb: int, cost_price: float} $plan */
-    private function previewRow(
-        array $plan,
-        array $context,
-        int $validityDays,
-        float $costPrice,
-        float $profit
-    ): array
+    private function sizeInMb(string $value): ?int
     {
-        $existing = $context['category'] && $context['automation']
-            ? $this->matchingPlan($context['category'], $context['automation'], $plan['provider_plan_id'])
-            : null;
+        $normalized = strtoupper(trim(str_replace(',', '', $value)));
+        if (! preg_match('/^(\d+(?:\.\d+)?)\s*(MB|GB)?$/', $normalized, $matches)) {
+            return null;
+        }
 
-        return array_merge($plan, [
-            'cost_price' => $costPrice,
-            'name' => $this->planName($plan['size_mb'], $validityDays),
-            'validity_days' => $validityDays,
-            'selling_price' => round($costPrice + $profit, 2),
-            'profit' => $profit,
-            'existing_plan_id' => $existing?->id,
-            'status' => $existing ? 'existing' : 'new',
-            'reason' => $existing ? 'matching Rossytech provider plan already exists' : '',
-        ]);
+        $size = (float) $matches[1];
+        $unit = $matches[2] ?? 'MB';
+
+        return (int) round($unit === 'GB' ? $size * 1000 : $size);
     }
 
     private function persistRow(array $row, ProductPlanCategory $category, Automation $automation, bool $updateExisting): array
     {
         $existing = $this->matchingPlan($category, $automation, $row['provider_plan_id']);
-
         if ($existing && ! $updateExisting) {
             return array_merge($row, ['status' => 'skipped_existing', 'reason' => 'existing plan left unchanged']);
         }
@@ -227,19 +245,16 @@ class AirtelSmePlanImportService
         ];
 
         foreach (range(1, 7) as $level) {
-            $priceColumn = "user_level_{$level}_selling_price";
-            if (Schema::hasColumn('product_plans', $priceColumn)) {
-                $payload[$priceColumn] = $sellingPrice;
+            if (Schema::hasColumn('product_plans', "user_level_{$level}_selling_price")) {
+                $payload["user_level_{$level}_selling_price"] = $sellingPrice;
             }
-
-            $commissionColumn = "user_level_{$level}_commission";
-            if (Schema::hasColumn('product_plans', $commissionColumn)) {
-                $payload[$commissionColumn] = '0';
+            if (Schema::hasColumn('product_plans', "user_level_{$level}_commission")) {
+                $payload["user_level_{$level}_commission"] = '0';
             }
         }
 
         if (Schema::hasColumn('product_plans', 'network')) {
-            $payload['network'] = 'airtel';
+            $payload['network'] = Str::lower((string) $category->network?->network_name);
         }
         if (Schema::hasColumn('product_plans', 'is_social')) {
             $payload['is_social'] = '0';
@@ -283,17 +298,7 @@ class AirtelSmePlanImportService
                     $providers->where('automation_id', $automation->id)
                         ->where('provider_plan_id', $providerPlanId);
                 });
-            })
-            ->first();
-    }
-
-    private function planName(int $sizeMb, int $validityDays): string
-    {
-        $size = $sizeMb >= 1000
-            ? rtrim(rtrim(number_format($sizeMb / 1000, 2, '.', ''), '0'), '.').'GB'
-            : $sizeMb.'MB';
-
-        return "{$size} AIRTEL SME ({$validityDays} ".($validityDays === 1 ? 'DAY' : 'DAYS').')';
+            })->first();
     }
 
     /** @param array<int, array<string, mixed>> $rows */

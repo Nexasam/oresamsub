@@ -8,105 +8,105 @@ use App\Models\ProductPlan;
 use App\Models\ProductPlanCategory;
 use App\Services\ProductPlans\AirtelSmePlanImportService;
 
-function airtelSmeEntities(): Automation
+function dataPlanImportEntities(): array
 {
-    Network::create(['network_name' => 'AIRTEL', 'api_id' => 3, 'visibility' => '1']);
-    Product::create(['slug' => 'data', 'product_name' => 'Data', 'visibility' => '1', 'active_status' => '1']);
-
-    return Automation::create([
+    $network = Network::create(['network_name' => 'AIRTEL', 'api_id' => 3, 'visibility' => '1']);
+    $product = Product::create(['slug' => 'data', 'product_name' => 'Data', 'visibility' => '1', 'active_status' => '1']);
+    $automation = Automation::create([
         'automation_name' => 'ROSSYTECH AUTOMATION',
         'slug' => 'rossytech',
         'domain_url' => 'https://rossytechs.com',
         'activation_status' => '1',
     ]);
+    $category = ProductPlanCategory::create([
+        'product_plan_category_name' => 'Airtel SME',
+        'automation_id' => $automation->id,
+        'product_id' => $product->id,
+        'network_id' => $network->id,
+        'visibility' => '1',
+        'is_hot_sales' => '0',
+    ]);
+
+    return compact('automation', 'category');
 }
 
-it('previews the fixed Airtel SME catalogue with a flat forty naira profit', function () {
-    $automation = airtelSmeEntities();
-    $result = app(AirtelSmePlanImportService::class)->preview($automation->id);
+it('parses a provider catalogue and applies default pricing values', function () {
+    ['automation' => $automation, 'category' => $category] = dataPlanImportEntities();
+    $input = "Daily Mini | 100MB | MINI-1 | ₦55\nMonthly Bundle | 1.5GB | MONTH-15 | 1,000";
+
+    $result = app(AirtelSmePlanImportService::class)
+        ->preview($category->id, $automation->id, $input, 30, 40);
 
     expect($result['errors'])->toBe([])
-        ->and($result['summary']['total'])->toBe(7)
-        ->and($result['rows'][0]['provider_plan_id'])->toBe('242')
-        ->and($result['rows'][0]['cost_price'])->toBe(55.0)
+        ->and($result['summary']['total'])->toBe(2)
+        ->and($result['rows'][0]['name'])->toBe('Daily Mini')
+        ->and($result['rows'][0]['size_mb'])->toBe(100)
         ->and($result['rows'][0]['selling_price'])->toBe(95.0)
-        ->and($result['rows'][6]['provider_plan_id'])->toBe('239')
-        ->and($result['rows'][6]['selling_price'])->toBe(4540.0)
+        ->and($result['rows'][1]['size_mb'])->toBe(1500)
+        ->and($result['rows'][1]['cost_price'])->toBe(1000.0)
         ->and(ProductPlan::query()->count())->toBe(0);
 });
 
-it('imports and idempotently updates Rossytech Airtel SME plans', function () {
-    $automation = airtelSmeEntities();
-    $service = app(AirtelSmePlanImportService::class);
+it('reports malformed and duplicate input rows without writing plans', function () {
+    ['automation' => $automation, 'category' => $category] = dataPlanImportEntities();
+    $input = "Broken row\nPlan One | 1GB | SAME | 500\nPlan Two | 2GB | SAME | 900";
 
-    $first = $service->execute($automation->id);
+    $result = app(AirtelSmePlanImportService::class)
+        ->preview($category->id, $automation->id, $input);
 
-    expect($first['summary']['created'])->toBe(7)
-        ->and(ProductPlanCategory::query()->where('product_plan_category_name', 'Airtel SME')->exists())->toBeTrue()
-        ->and(ProductPlan::query()->count())->toBe(7)
-        ->and(AutomationProductPlan::query()->count())->toBe(7);
+    expect($result['errors'])->toHaveCount(2)
+        ->and($result['errors'][0])->toContain('Line 1')
+        ->and($result['errors'][1])->toContain('duplicate provider plan ID')
+        ->and(ProductPlan::query()->count())->toBe(0);
+});
 
-    $oneGb = ProductPlan::query()->where('automation_product_plan_id', '236')->firstOrFail();
+it('imports inline-adjusted plans and updates the automation mapping', function () {
+    ['automation' => $automation, 'category' => $category] = dataPlanImportEntities();
+    $rows = [[
+        'provider_plan_id' => '236',
+        'name' => 'Custom 1GB SME',
+        'size_mb' => 1024,
+        'cost_price' => 475,
+        'validity_days' => 14,
+        'profit' => 65,
+    ]];
 
-    expect($oneGb->product_plan_name)->toBe('1GB AIRTEL SME (30 DAYS)')
-        ->and((float) $oneGb->cost_price)->toBe(450.0)
-        ->and((float) $oneGb->default_selling_price)->toBe(490.0)
-        ->and((float) $oneGb->user_level_1_selling_price)->toBe(490.0)
-        ->and((float) $oneGb->user_level_7_selling_price)->toBe(490.0)
+    $result = app(AirtelSmePlanImportService::class)
+        ->execute($category->id, $automation->id, $rows);
+    $plan = ProductPlan::query()->firstOrFail();
+
+    expect($result['summary']['created'])->toBe(1)
+        ->and($plan->product_plan_name)->toBe('Custom 1GB SME')
+        ->and((int) $plan->data_size_in_mb)->toBe(1024)
+        ->and((int) $plan->validity_in_days)->toBe(14)
+        ->and((float) $plan->cost_price)->toBe(475.0)
+        ->and((float) $plan->default_selling_price)->toBe(540.0)
+        ->and((float) $plan->user_level_1_selling_price)->toBe(540.0)
+        ->and((float) $plan->user_level_7_selling_price)->toBe(540.0)
         ->and(AutomationProductPlan::query()
-            ->where('product_plan_id', $oneGb->id)
+            ->where('product_plan_id', $plan->id)
             ->where('automation_id', $automation->id)
             ->where('provider_plan_id', '236')
-            ->where('cost_price', 450)
+            ->where('cost_price', 475)
             ->exists())->toBeTrue();
-
-    $oneGb->update(['cost_price' => '999', 'default_selling_price' => '999']);
-    $second = $service->execute($automation->id);
-
-    expect($second['summary']['created'])->toBe(0)
-        ->and($second['summary']['updated'])->toBe(7)
-        ->and(ProductPlan::query()->count())->toBe(7)
-        ->and((float) $oneGb->fresh()->cost_price)->toBe(450.0)
-        ->and((float) $oneGb->fresh()->default_selling_price)->toBe(490.0);
 });
 
-it('supports a default validity and per-plan validity overrides', function () {
-    $automation = airtelSmeEntities();
+it('idempotently updates a matching category automation and provider plan', function () {
+    ['automation' => $automation, 'category' => $category] = dataPlanImportEntities();
     $service = app(AirtelSmePlanImportService::class);
+    $rows = [[
+        'provider_plan_id' => '236', 'name' => '1GB Plan', 'size_mb' => 1000,
+        'cost_price' => 450, 'validity_days' => 30, 'profit' => 40,
+    ]];
 
-    $preview = $service->preview($automation->id, 7, ['236' => 14]);
+    $first = $service->execute($category->id, $automation->id, $rows);
+    $rows[0]['name'] = 'Updated 1GB Plan';
+    $rows[0]['cost_price'] = 460;
+    $second = $service->execute($category->id, $automation->id, $rows);
 
-    expect($preview['rows'][0]['validity_days'])->toBe(7)
-        ->and($preview['rows'][3]['provider_plan_id'])->toBe('236')
-        ->and($preview['rows'][3]['validity_days'])->toBe(14)
-        ->and($preview['rows'][3]['name'])->toBe('1GB AIRTEL SME (14 DAYS)');
-
-    $service->execute($automation->id, true, 7, ['236' => 14]);
-
-    expect((int) ProductPlan::query()->where('automation_product_plan_id', '242')->value('validity_in_days'))->toBe(7)
-        ->and((int) ProductPlan::query()->where('automation_product_plan_id', '236')->value('validity_in_days'))->toBe(14);
-});
-
-it('supports per-plan cost and profit overrides and derives selling prices', function () {
-    $automation = airtelSmeEntities();
-    $service = app(AirtelSmePlanImportService::class);
-
-    $preview = $service->preview($automation->id, 30, [], ['236' => 475], ['236' => 65]);
-    $oneGbPreview = collect($preview['rows'])->firstWhere('provider_plan_id', '236');
-
-    expect($oneGbPreview['cost_price'])->toBe(475.0)
-        ->and($oneGbPreview['profit'])->toBe(65.0)
-        ->and($oneGbPreview['selling_price'])->toBe(540.0);
-
-    $service->execute($automation->id, true, 30, [], ['236' => 475], ['236' => 65]);
-    $oneGb = ProductPlan::query()->where('automation_product_plan_id', '236')->firstOrFail();
-
-    expect((float) $oneGb->cost_price)->toBe(475.0)
-        ->and((float) $oneGb->default_selling_price)->toBe(540.0)
-        ->and((float) $oneGb->user_level_1_selling_price)->toBe(540.0)
-        ->and((float) $oneGb->user_level_7_selling_price)->toBe(540.0)
-        ->and((float) AutomationProductPlan::query()
-            ->where('product_plan_id', $oneGb->id)
-            ->where('automation_id', $automation->id)
-            ->value('cost_price'))->toBe(475.0);
+    expect($first['summary']['created'])->toBe(1)
+        ->and($second['summary']['updated'])->toBe(1)
+        ->and(ProductPlan::query()->count())->toBe(1)
+        ->and(ProductPlan::query()->value('product_plan_name'))->toBe('Updated 1GB Plan')
+        ->and((float) ProductPlan::query()->value('default_selling_price'))->toBe(500.0);
 });
