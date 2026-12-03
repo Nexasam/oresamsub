@@ -17,7 +17,7 @@
                     <a href="{{ route('admin.product_plans.index2') }}" class="ti-btn ti-btn-light ti-btn-sm">Back to plans</a>
                 </div>
                 <div class="box-body space-y-4">
-                    <form method="POST" action="{{ route('admin.product_plans.airtel_sme_import.preview') }}" class="flex flex-col md:flex-row md:items-end gap-3">
+                    <form method="POST" action="{{ route('admin.product_plans.airtel_sme_import.preview') }}" class="grid grid-cols-1 md:grid-cols-[1fr_180px_auto] md:items-end gap-3">
                         @csrf
                         <div class="flex-1">
                             <label class="text-xs font-semibold text-gray-600">Rossytech automation/source</label>
@@ -28,6 +28,10 @@
                                 @endforeach
                             </select>
                         </div>
+                        <div>
+                            <label class="text-xs font-semibold text-gray-600">Default validity (days)</label>
+                            <input type="number" name="default_validity_days" min="1" max="3650" value="{{ old('default_validity_days', $result['default_validity_days'] ?? 30) }}" class="ti-form-input text-xs" required>
+                        </div>
                         <button class="ti-btn ti-btn-primary" type="submit">Preview Import</button>
                     </form>
 
@@ -36,7 +40,7 @@
 
                     <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
                         Target: {{ $result['dependencies']['network'] ?? 'Airtel' }} / {{ $result['dependencies']['product'] ?? 'Data' }} / {{ $result['dependencies']['category'] ?? 'Airtel SME' }}.<br>
-                        Cost is the supplied Rossytech cost. Selling price for levels 1–7 is always <strong>cost + ₦40</strong>. Validity is currently set to <strong>30 days</strong>.
+                        Cost is the supplied Rossytech cost. Selling price for levels 1–7 is always <strong>cost + ₦40</strong>. You can edit each plan's validity below before applying.
                     </div>
 
                     <div class="overflow-x-auto border rounded-lg">
@@ -63,6 +67,19 @@
                         <form method="POST" action="{{ route('admin.product_plans.airtel_sme_import.apply') }}" class="space-y-3">
                             @csrf
                             <input type="hidden" name="automation_id" value="{{ $automationId }}">
+                            <input type="hidden" name="default_validity_days" value="{{ $result['default_validity_days'] ?? 30 }}">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg border p-3">
+                                @foreach(($result['rows'] ?? []) as $index => $row)
+                                    <div>
+                                        <input type="hidden" name="rows[{{ $index }}][provider_plan_id]" value="{{ $row['provider_plan_id'] }}">
+                                        <label class="text-[11px] font-semibold text-gray-600">{{ $row['name'] }} validity</label>
+                                        <div class="flex items-center gap-2">
+                                            <input type="number" name="rows[{{ $index }}][validity_days]" min="1" max="3650" value="{{ $row['validity_days'] }}" class="ti-form-input text-xs" required>
+                                            <span class="text-xs text-gray-500">days</span>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
                             <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" name="update_existing" value="1" checked> Update existing matching Rossytech plans and prices.</label>
                             <button type="submit" class="ti-btn ti-btn-success">Apply Airtel SME Import</button>
                         </form>

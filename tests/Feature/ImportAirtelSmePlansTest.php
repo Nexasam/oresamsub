@@ -69,3 +69,20 @@ it('imports and idempotently updates Rossytech Airtel SME plans', function () {
         ->and((float) $oneGb->fresh()->cost_price)->toBe(450.0)
         ->and((float) $oneGb->fresh()->default_selling_price)->toBe(490.0);
 });
+
+it('supports a default validity and per-plan validity overrides', function () {
+    $automation = airtelSmeEntities();
+    $service = app(AirtelSmePlanImportService::class);
+
+    $preview = $service->preview($automation->id, 7, ['236' => 14]);
+
+    expect($preview['rows'][0]['validity_days'])->toBe(7)
+        ->and($preview['rows'][3]['provider_plan_id'])->toBe('236')
+        ->and($preview['rows'][3]['validity_days'])->toBe(14)
+        ->and($preview['rows'][3]['name'])->toBe('1GB AIRTEL SME (14 DAYS)');
+
+    $service->execute($automation->id, true, 7, ['236' => 14]);
+
+    expect((int) ProductPlan::query()->where('automation_product_plan_id', '242')->value('validity_in_days'))->toBe(7)
+        ->and((int) ProductPlan::query()->where('automation_product_plan_id', '236')->value('validity_in_days'))->toBe(14);
+});

@@ -30,22 +30,41 @@ class AirtelSmePlanImportService
     ];
 
     /** @return array<string, mixed> */
-    public function preview(?string $automationId = null): array
+    public function preview(?string $automationId = null, int $defaultValidityDays = 30, array $validityOverrides = []): array
     {
-        return $this->result($automationId, false, false);
+        return $this->result($automationId, false, false, $defaultValidityDays, $validityOverrides);
     }
 
     /** @return array<string, mixed> */
-    public function execute(?string $automationId = null, bool $updateExisting = true): array
+    public function execute(
+        ?string $automationId = null,
+        bool $updateExisting = true,
+        int $defaultValidityDays = 30,
+        array $validityOverrides = []
+    ): array
     {
-        return $this->result($automationId, true, $updateExisting);
+        return $this->result($automationId, true, $updateExisting, $defaultValidityDays, $validityOverrides);
     }
 
     /** @return array<string, mixed> */
-    private function result(?string $automationId, bool $execute, bool $updateExisting): array
+    private function result(
+        ?string $automationId,
+        bool $execute,
+        bool $updateExisting,
+        int $defaultValidityDays,
+        array $validityOverrides
+    ): array
     {
+        $defaultValidityDays = max(1, min(3650, $defaultValidityDays));
         $context = $this->context($automationId, $execute);
-        $rows = array_map(fn (array $plan): array => $this->previewRow($plan, $context), self::PLANS);
+        $rows = array_map(
+            fn (array $plan): array => $this->previewRow(
+                $plan,
+                $context,
+                max(1, min(3650, (int) ($validityOverrides[$plan['provider_plan_id']] ?? $defaultValidityDays)))
+            ),
+            self::PLANS
+        );
 
         if ($execute && empty($context['errors'])) {
             $rows = DB::transaction(function () use ($rows, $context, $updateExisting): array {
@@ -68,6 +87,7 @@ class AirtelSmePlanImportService
             'rows' => $rows,
             'summary' => $this->summary($rows),
             'profit' => self::PROFIT,
+            'default_validity_days' => $defaultValidityDays,
         ];
     }
 
@@ -130,15 +150,15 @@ class AirtelSmePlanImportService
     }
 
     /** @param array{provider_plan_id: string, size_mb: int, cost_price: float} $plan */
-    private function previewRow(array $plan, array $context): array
+    private function previewRow(array $plan, array $context, int $validityDays): array
     {
         $existing = $context['category'] && $context['automation']
             ? $this->matchingPlan($context['category'], $context['automation'], $plan['provider_plan_id'])
             : null;
 
         return $plan + [
-            'name' => $this->planName($plan['size_mb']),
-            'validity_days' => 30,
+            'name' => $this->planName($plan['size_mb'], $validityDays),
+            'validity_days' => $validityDays,
             'selling_price' => $plan['cost_price'] + self::PROFIT,
             'profit' => self::PROFIT,
             'existing_plan_id' => $existing?->id,
@@ -232,13 +252,13 @@ class AirtelSmePlanImportService
             ->first();
     }
 
-    private function planName(int $sizeMb): string
+    private function planName(int $sizeMb, int $validityDays): string
     {
         $size = $sizeMb >= 1000
             ? rtrim(rtrim(number_format($sizeMb / 1000, 2, '.', ''), '0'), '.').'GB'
             : $sizeMb.'MB';
 
-        return "{$size} AIRTEL SME (30 DAYS)";
+        return "{$size} AIRTEL SME ({$validityDays} ".($validityDays === 1 ? 'DAY' : 'DAYS').')';
     }
 
     /** @param array<int, array<string, mixed>> $rows */
