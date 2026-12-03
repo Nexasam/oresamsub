@@ -86,3 +86,27 @@ it('supports a default validity and per-plan validity overrides', function () {
     expect((int) ProductPlan::query()->where('automation_product_plan_id', '242')->value('validity_in_days'))->toBe(7)
         ->and((int) ProductPlan::query()->where('automation_product_plan_id', '236')->value('validity_in_days'))->toBe(14);
 });
+
+it('supports per-plan cost and profit overrides and derives selling prices', function () {
+    $automation = airtelSmeEntities();
+    $service = app(AirtelSmePlanImportService::class);
+
+    $preview = $service->preview($automation->id, 30, [], ['236' => 475], ['236' => 65]);
+    $oneGbPreview = collect($preview['rows'])->firstWhere('provider_plan_id', '236');
+
+    expect($oneGbPreview['cost_price'])->toBe(475.0)
+        ->and($oneGbPreview['profit'])->toBe(65.0)
+        ->and($oneGbPreview['selling_price'])->toBe(540.0);
+
+    $service->execute($automation->id, true, 30, [], ['236' => 475], ['236' => 65]);
+    $oneGb = ProductPlan::query()->where('automation_product_plan_id', '236')->firstOrFail();
+
+    expect((float) $oneGb->cost_price)->toBe(475.0)
+        ->and((float) $oneGb->default_selling_price)->toBe(540.0)
+        ->and((float) $oneGb->user_level_1_selling_price)->toBe(540.0)
+        ->and((float) $oneGb->user_level_7_selling_price)->toBe(540.0)
+        ->and((float) AutomationProductPlan::query()
+            ->where('product_plan_id', $oneGb->id)
+            ->where('automation_id', $automation->id)
+            ->value('cost_price'))->toBe(475.0);
+});

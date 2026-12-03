@@ -30,9 +30,23 @@ class AirtelSmePlanImportService
     ];
 
     /** @return array<string, mixed> */
-    public function preview(?string $automationId = null, int $defaultValidityDays = 30, array $validityOverrides = []): array
+    public function preview(
+        ?string $automationId = null,
+        int $defaultValidityDays = 30,
+        array $validityOverrides = [],
+        array $costOverrides = [],
+        array $profitOverrides = []
+    ): array
     {
-        return $this->result($automationId, false, false, $defaultValidityDays, $validityOverrides);
+        return $this->result(
+            $automationId,
+            false,
+            false,
+            $defaultValidityDays,
+            $validityOverrides,
+            $costOverrides,
+            $profitOverrides
+        );
     }
 
     /** @return array<string, mixed> */
@@ -40,10 +54,20 @@ class AirtelSmePlanImportService
         ?string $automationId = null,
         bool $updateExisting = true,
         int $defaultValidityDays = 30,
-        array $validityOverrides = []
+        array $validityOverrides = [],
+        array $costOverrides = [],
+        array $profitOverrides = []
     ): array
     {
-        return $this->result($automationId, true, $updateExisting, $defaultValidityDays, $validityOverrides);
+        return $this->result(
+            $automationId,
+            true,
+            $updateExisting,
+            $defaultValidityDays,
+            $validityOverrides,
+            $costOverrides,
+            $profitOverrides
+        );
     }
 
     /** @return array<string, mixed> */
@@ -52,7 +76,9 @@ class AirtelSmePlanImportService
         bool $execute,
         bool $updateExisting,
         int $defaultValidityDays,
-        array $validityOverrides
+        array $validityOverrides,
+        array $costOverrides,
+        array $profitOverrides
     ): array
     {
         $defaultValidityDays = max(1, min(3650, $defaultValidityDays));
@@ -61,7 +87,9 @@ class AirtelSmePlanImportService
             fn (array $plan): array => $this->previewRow(
                 $plan,
                 $context,
-                max(1, min(3650, (int) ($validityOverrides[$plan['provider_plan_id']] ?? $defaultValidityDays)))
+                max(1, min(3650, (int) ($validityOverrides[$plan['provider_plan_id']] ?? $defaultValidityDays))),
+                max(0, (float) ($costOverrides[$plan['provider_plan_id']] ?? $plan['cost_price'])),
+                max(0, (float) ($profitOverrides[$plan['provider_plan_id']] ?? self::PROFIT))
             ),
             self::PLANS
         );
@@ -150,21 +178,28 @@ class AirtelSmePlanImportService
     }
 
     /** @param array{provider_plan_id: string, size_mb: int, cost_price: float} $plan */
-    private function previewRow(array $plan, array $context, int $validityDays): array
+    private function previewRow(
+        array $plan,
+        array $context,
+        int $validityDays,
+        float $costPrice,
+        float $profit
+    ): array
     {
         $existing = $context['category'] && $context['automation']
             ? $this->matchingPlan($context['category'], $context['automation'], $plan['provider_plan_id'])
             : null;
 
-        return $plan + [
+        return array_merge($plan, [
+            'cost_price' => $costPrice,
             'name' => $this->planName($plan['size_mb'], $validityDays),
             'validity_days' => $validityDays,
-            'selling_price' => $plan['cost_price'] + self::PROFIT,
-            'profit' => self::PROFIT,
+            'selling_price' => round($costPrice + $profit, 2),
+            'profit' => $profit,
             'existing_plan_id' => $existing?->id,
             'status' => $existing ? 'existing' : 'new',
             'reason' => $existing ? 'matching Rossytech provider plan already exists' : '',
-        ];
+        ]);
     }
 
     private function persistRow(array $row, ProductPlanCategory $category, Automation $automation, bool $updateExisting): array

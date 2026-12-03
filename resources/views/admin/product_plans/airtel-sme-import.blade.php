@@ -40,22 +40,45 @@
 
                     <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
                         Target: {{ $result['dependencies']['network'] ?? 'Airtel' }} / {{ $result['dependencies']['product'] ?? 'Data' }} / {{ $result['dependencies']['category'] ?? 'Airtel SME' }}.<br>
-                        Cost is the supplied Rossytech cost. Selling price for levels 1–7 is always <strong>cost + ₦40</strong>. You can edit each plan's validity below before applying.
+                        Edit validity, cost, and profit directly in the table. Selling price for levels 1–7 is calculated automatically as <strong>cost + profit</strong>.
                     </div>
 
                     <div class="overflow-x-auto border rounded-lg">
                         <table class="ti-custom-table ti-striped-table ti-custom-table-hover w-full text-xs">
                             <thead><tr><th>Plan ID</th><th>Plan</th><th>Size</th><th>Validity</th><th>Cost</th><th>Flat profit</th><th>Selling price</th><th>Status</th></tr></thead>
                             <tbody>
-                                @foreach(($result['rows'] ?? []) as $row)
+                                @foreach(($result['rows'] ?? []) as $index => $row)
                                     <tr>
-                                        <td><code>{{ $row['provider_plan_id'] }}</code></td>
+                                        <td>
+                                            <code>{{ $row['provider_plan_id'] }}</code>
+                                            @if($automationId)
+                                                <input form="airtel-sme-apply-form" type="hidden" name="rows[{{ $index }}][provider_plan_id]" value="{{ $row['provider_plan_id'] }}">
+                                            @endif
+                                        </td>
                                         <td>{{ $row['name'] }}</td>
                                         <td>{{ number_format($row['size_mb']) }} MB</td>
-                                        <td>{{ $row['validity_days'] }} days</td>
-                                        <td>₦{{ number_format($row['cost_price'], 2) }}</td>
-                                        <td class="text-green-600">₦{{ number_format($row['profit'], 2) }}</td>
-                                        <td class="font-semibold">₦{{ number_format($row['selling_price'], 2) }}</td>
+                                        <td>
+                                            @if($automationId)
+                                                <input form="airtel-sme-apply-form" type="number" name="rows[{{ $index }}][validity_days]" min="1" max="3650" step="1" value="{{ $row['validity_days'] }}" class="ti-form-input py-1 text-xs min-w-[85px]" required>
+                                            @else
+                                                {{ $row['validity_days'] }} days
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if($automationId)
+                                                <input form="airtel-sme-apply-form" type="number" name="rows[{{ $index }}][cost_price]" min="0" max="99999999" step="0.01" value="{{ number_format($row['cost_price'], 2, '.', '') }}" class="ti-form-input py-1 text-xs min-w-[100px] airtel-sme-cost" data-row="{{ $index }}" required>
+                                            @else
+                                                ₦{{ number_format($row['cost_price'], 2) }}
+                                            @endif
+                                        </td>
+                                        <td>
+                                            @if($automationId)
+                                                <input form="airtel-sme-apply-form" type="number" name="rows[{{ $index }}][profit]" min="0" max="99999999" step="0.01" value="{{ number_format($row['profit'], 2, '.', '') }}" class="ti-form-input py-1 text-xs min-w-[100px] airtel-sme-profit" data-row="{{ $index }}" required>
+                                            @else
+                                                ₦{{ number_format($row['profit'], 2) }}
+                                            @endif
+                                        </td>
+                                        <td class="font-semibold"><span id="airtel-sme-selling-{{ $index }}">₦{{ number_format($row['selling_price'], 2) }}</span></td>
                                         <td>{{ str_replace('_', ' ', ucfirst($row['status'])) }}</td>
                                     </tr>
                                 @endforeach
@@ -64,22 +87,10 @@
                     </div>
 
                     @if($automationId && empty($result['errors']))
-                        <form method="POST" action="{{ route('admin.product_plans.airtel_sme_import.apply') }}" class="space-y-3">
+                        <form id="airtel-sme-apply-form" method="POST" action="{{ route('admin.product_plans.airtel_sme_import.apply') }}" class="space-y-3">
                             @csrf
                             <input type="hidden" name="automation_id" value="{{ $automationId }}">
                             <input type="hidden" name="default_validity_days" value="{{ $result['default_validity_days'] ?? 30 }}">
-                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-lg border p-3">
-                                @foreach(($result['rows'] ?? []) as $index => $row)
-                                    <div>
-                                        <input type="hidden" name="rows[{{ $index }}][provider_plan_id]" value="{{ $row['provider_plan_id'] }}">
-                                        <label class="text-[11px] font-semibold text-gray-600">{{ $row['name'] }} validity</label>
-                                        <div class="flex items-center gap-2">
-                                            <input type="number" name="rows[{{ $index }}][validity_days]" min="1" max="3650" value="{{ $row['validity_days'] }}" class="ti-form-input text-xs" required>
-                                            <span class="text-xs text-gray-500">days</span>
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
                             <label class="flex items-center gap-2 text-xs text-gray-600"><input type="checkbox" name="update_existing" value="1" checked> Update existing matching Rossytech plans and prices.</label>
                             <button type="submit" class="ti-btn ti-btn-success">Apply Airtel SME Import</button>
                         </form>
@@ -93,4 +104,27 @@
         </div>
     </div>
 </div>
+
+@if($automationId)
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function updateSellingPrice(index) {
+        const cost = document.querySelector('.airtel-sme-cost[data-row="' + index + '"]');
+        const profit = document.querySelector('.airtel-sme-profit[data-row="' + index + '"]');
+        const output = document.getElementById('airtel-sme-selling-' + index);
+        if (!cost || !profit || !output) return;
+
+        const sellingPrice = (parseFloat(cost.value) || 0) + (parseFloat(profit.value) || 0);
+        output.textContent = '₦' + sellingPrice.toLocaleString('en-NG', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }
+
+    document.querySelectorAll('.airtel-sme-cost, .airtel-sme-profit').forEach(function (input) {
+        input.addEventListener('input', function () { updateSellingPrice(input.dataset.row); });
+    });
+});
+</script>
+@endif
 @endsection
