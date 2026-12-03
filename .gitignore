@@ -32,6 +32,11 @@ yarn-error.log
 /.idea
 /.vscode
 /.worktrees
+/tools/mymtn-web-browser-helper/node_modules/
+/tools/mymtn-web-browser-helper/.browser-profile/
 
 # Private API research may contain local captures and runtime credentials.
 /storage/app/private/api-research/
+
+# Local Android biometric research harness and all generated artifacts.
+/mymtn-biometric-harness/

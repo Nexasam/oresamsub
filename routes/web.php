@@ -49,6 +49,7 @@ use App\Http\Controllers\AccountOfficerController;
 use App\Http\Controllers\Admin\StandaloneWebsiteController;
 use App\Http\Controllers\Admin\StandaloneFeatureController;
 use App\Http\Controllers\Admin\AirtelGiftingPlanImportController;
+use App\Http\Controllers\Admin\AirtelSmePlanImportController;
 use App\Http\Controllers\Admin\MarketingLeadController;
 use App\Http\Controllers\Admin\MobilePushCampaignController;
 use App\Http\Controllers\Admin\UssdGatewayController;
@@ -846,6 +847,14 @@ Route::middleware(['set_locale'])->group(function () {
                 Route::patch('/batches/{batch}/toggle', [UssdGatewayController::class, 'toggleBatch'])->name('batches.toggle');
                 Route::post('/attempts/{attempt}/review', [UssdGatewayController::class, 'reviewAttempt'])->name('attempts.review');
             });
+            Route::middleware(['auth','verified','admin'])->prefix('admin/sms-gateway')->name('admin.sms_gateway.')->group(function () {
+                Route::get('/', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'index'])->name('index');
+                Route::post('/devices', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'storeDevice'])->name('devices.store');
+                Route::patch('/devices/{device}/toggle', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'toggleDevice'])->name('devices.toggle');
+                Route::post('/senders', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'storeSender'])->name('senders.store');
+                Route::patch('/senders/{sender}/review', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'reviewSender'])->name('senders.review');
+                Route::post('/templates', [\App\Http\Controllers\Admin\SmsGatewayController::class, 'storeTemplate'])->name('templates.store');
+            });
 
             Route::middleware(['auth','verified','admin'])->prefix('admin/whatsapp-messages')->name('admin.whatsapp_messages.')->group(function () {
                 Route::get('/', [WhatsappMessageController::class, 'index'])->name('index');
@@ -1057,6 +1066,9 @@ Route::middleware(['set_locale'])->group(function () {
             Route::middleware(['auth','verified','admin'])->post('admin/product-plans/airtel-gifting-import/apply', [AirtelGiftingPlanImportController::class, 'apply'])->name('admin.product_plans.airtel_gifting_import.apply');
             Route::middleware(['auth','verified','admin'])->post('admin/product-plans/airtel-gifting-import/stale-preview', [AirtelGiftingPlanImportController::class, 'stalePreview'])->name('admin.product_plans.airtel_gifting_import.stale_preview');
             Route::middleware(['auth','verified','admin'])->delete('admin/product-plans/airtel-gifting-import/stale-delete', [AirtelGiftingPlanImportController::class, 'staleDelete'])->name('admin.product_plans.airtel_gifting_import.stale_delete');
+            Route::middleware(['auth','verified','admin'])->get('admin/product-plans/airtel-sme-import', [AirtelSmePlanImportController::class, 'index'])->name('admin.product_plans.airtel_sme_import');
+            Route::middleware(['auth','verified','admin'])->post('admin/product-plans/airtel-sme-import/preview', [AirtelSmePlanImportController::class, 'preview'])->name('admin.product_plans.airtel_sme_import.preview');
+            Route::middleware(['auth','verified','admin'])->post('admin/product-plans/airtel-sme-import/apply', [AirtelSmePlanImportController::class, 'apply'])->name('admin.product_plans.airtel_sme_import.apply');
             Route::middleware(['auth','verified','admin'])->get('admin/product_plans/product_plan_details/{id}', [ProductPlanController::class, 'product_plan_details'])->name('admin.product_plans.product_plan_details');
             Route::middleware(['auth','verified','admin'])->post('admin/product_plans/store', [ProductPlanController::class, 'store'])->name('admin.product_plans.store');
             Route::middleware(['auth','verified','admin'])->post('admin/product_plans/update', [ProductPlanController::class, 'update'])->name('admin.product_plans.update');
