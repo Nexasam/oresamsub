@@ -1,0 +1,26 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.nexasam.mymtnbioharness'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.nexasam.mymtnbioharness'
+        minSdk 28
+        targetSdk 35
+        versionCode 3
+        versionName '0.2.0'
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
