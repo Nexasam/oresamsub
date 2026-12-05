@@ -72,6 +72,10 @@ $scheduleArtisan('app:reprocess-pending-transaction', [], 'reprocess-pending-tra
 $scheduleArtisan('automation:wallet-funding', [], 'automation-wallet-funding')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+$scheduleArtisan('automation:refresh-gladtidings-token', [], 'refresh-gladtidings-token')
+    ->everySixHours()
+    ->timezone('Africa/Lagos')
+    ->withoutOverlapping();
 $scheduleArtisan('automation:notify-low-balances', ['position' => 1], 'notify-automation-low-balances-1')
     ->cron('0 */3 * * *')->timezone('Africa/Lagos')->withoutOverlapping();
 $scheduleArtisan('automation:notify-low-balances', ['position' => 2], 'notify-automation-low-balances-2')

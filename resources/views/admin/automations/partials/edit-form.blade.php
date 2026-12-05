@@ -36,6 +36,16 @@
             <label class="ti-form-label mb-0">API Password</label>
             <input name="api_password" value="{{ $automation->api_password }}" class="ti-form-input">
         </div>
+        @if($automation->slug === 'gladtidings')
+            <div class="md:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <div class="text-xs font-semibold text-amber-800 mb-2">GladTidings token login</div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div><label class="ti-form-label mb-0">GladTidings username</label><input name="glad_username" value="{{ $automation->glad_username }}" class="ti-form-input"></div>
+                    <div><label class="ti-form-label mb-0">GladTidings password</label><input name="glad_password" type="password" placeholder="Leave blank to keep saved password" class="ti-form-input"></div>
+                </div>
+                <p class="mt-2 text-[11px] text-amber-700">The six-hour check applies only to this automation and updates its API key when GladTidings returns a different key.</p>
+            </div>
+        @endif
         <div>
             <label class="ti-form-label mb-0">WhatsApp Support URL</label>
             <input name="whatsapp_support_link" value="{{ $automation->whatsapp_support_link }}" class="ti-form-input">

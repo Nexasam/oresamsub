@@ -2,14 +2,14 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use App\Models\Concerns\HasVersion4Uuids as HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 
 class Automation extends Model
 {
     use HasFactory, HasUuids;
-    
+
     protected $guarded = ['id'];
 
     protected $hidden = [
@@ -20,8 +20,8 @@ class Automation extends Model
         'api_password',
     ];
 
-
     protected $casts = [
+        'glad_password' => 'encrypted',
         'network_plans' => 'array',
         'request_params' => 'array',
         'request_headers' => 'array',
@@ -32,7 +32,4 @@ class Automation extends Model
     {
         return $this->hasOne(AutomationWalletFunding::class);
     }
-
-     
-
 }

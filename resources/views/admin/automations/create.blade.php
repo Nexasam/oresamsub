@@ -86,6 +86,16 @@
                     </div>
 
                     <div class="flex flex-col gap-1">
+                        <label class="text-[10px] text-gray-400">GladTidings username (only for `gladtidings` slug)</label>
+                        <input type="text" name="glad_username" class="ti-form-input h-9 text-xs">
+                    </div>
+
+                    <div class="flex flex-col gap-1">
+                        <label class="text-[10px] text-gray-400">GladTidings password</label>
+                        <input type="password" name="glad_password" class="ti-form-input h-9 text-xs">
+                    </div>
+
+                    <div class="flex flex-col gap-1">
                         <label class="text-[10px] text-gray-400">Bank Name</label>
                         <input type="text" name="bank_name" class="ti-form-input h-9 text-xs">
                     </div>
@@ -350,5 +360,4 @@
   }
 </script>
 @endpush
-
 
