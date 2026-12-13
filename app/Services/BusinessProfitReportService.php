@@ -48,31 +48,34 @@ class BusinessProfitReportService
                 $estimatedCostCount++;
             }
 
-            $transactionRevenue += $purchaseRevenue + $serviceCharge;
+            // Service charges are excluded from business margin. Profit is based
+            // only on catalogue selling price less provider cost.
+            $transactionRevenue += $purchaseRevenue;
             $serviceCharges += $serviceCharge;
             $providerCost += $cost;
             $key = $transaction->transaction_category ?: 'uncategorised';
             $categoryRows[$key] ??= ['transactions' => 0, 'revenue' => 0.0, 'cost' => 0.0, 'gross_profit' => 0.0];
             $categoryRows[$key]['transactions']++;
-            $categoryRows[$key]['revenue'] += $purchaseRevenue + $serviceCharge;
+            $categoryRows[$key]['revenue'] += $purchaseRevenue;
             $categoryRows[$key]['cost'] += $cost;
-            $categoryRows[$key]['gross_profit'] += ($purchaseRevenue + $serviceCharge) - $cost;
+            $categoryRows[$key]['gross_profit'] += $purchaseRevenue - $cost;
 
-            $grossProfit = ($purchaseRevenue + $serviceCharge) - $cost;
+            $grossProfit = $purchaseRevenue - $cost;
             $cumulativeTransactionProfit += $grossProfit;
+            $productPlan = $transaction->product_plan;
+            $planName = $productPlan?->product_plan_name
+                ?? $transaction->description
+                ?? ($transaction->product_plan_id ? 'Plan ID '.$transaction->product_plan_id : 'Plan not linked');
             $transactionRows[] = [
                 'id' => $transaction->id,
                 'reference' => $transaction->txn_reference ?: $transaction->id,
                 'date' => substr((string) $transaction->updated_at, 0, 10),
                 'category' => $key,
-                'plan' => $transaction->product_plan?->plan_name
-                    ?? $transaction->product_plan?->name
-                    ?? 'Plan not recorded',
-                'automation' => $transaction->product_plan?->automation?->automation_name
+                'plan' => $planName,
+                'plan_id' => $transaction->product_plan_id,
+                'automation' => $productPlan?->automation?->automation_name
                     ?? 'Not recorded',
                 'selling_price' => round($purchaseRevenue, 2),
-                'service_charge' => round($serviceCharge, 2),
-                'total_revenue' => round($purchaseRevenue + $serviceCharge, 2),
                 'cost_price' => round($cost, 2),
                 'cost_source' => is_numeric($transaction->automation_plan_amount)
                     && (float) $transaction->automation_plan_amount > 0 ? 'Recorded automation cost' : 'Plan cost estimate',
@@ -234,7 +237,9 @@ class BusinessProfitReportService
             ])->values()->all(),
             'notes' => [
                 'Funding net margin already includes customer funding incentives because it compares provider settlement with the final wallet credit.',
+                'Service charges are displayed only as an excluded operational field and are not counted as selling revenue or profit.',
                 'Provider cost is estimated from the product-plan cost where an actual automation amount was not stored.',
+                'Funding rewards are included in the funding wallet-credit/margin calculation; upline funding bonuses are deducted separately so they are not double-counted.',
                 'Current bonus-wallet liability is a live point-in-time value and is therefore not limited by the report date filter.',
                 'Refunded volume is disclosed separately and is not deducted twice from transactions already excluded from successful revenue.',
             ],

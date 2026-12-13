@@ -37,8 +37,7 @@
             <div class="box-body space-y-3">
                 @foreach([
                     'Customer transaction revenue' => $summary['transaction_revenue'],
-                    'Provider/service cost' => -$summary['provider_cost'],
-                    'Service charges included above' => $summary['service_charges'],
+                    'Provider cost' => -$summary['provider_cost'],
                     'Accrued referral commissions' => -$summary['commission_accrued'],
                     'Refunded transaction volume' => $summary['refunded_volume'],
                 ] as $label => $value)
@@ -78,20 +77,20 @@
     </div>
 
     <div class="box mt-5">
-        <div class="box-header flex items-center justify-between"><h5 class="box-title">Transaction profit ledger</h5><span class="text-xs text-gray-500">Selling price + service charge − cost price = gross profit</span></div>
+        <div class="box-header flex items-center justify-between"><h5 class="box-title">Transaction profit ledger</h5><span class="text-xs text-gray-500">Selling price − cost price = gross profit</span></div>
         <div class="box-body overflow-auto">
             <table class="ti-custom-table ti-custom-table-head min-w-[1100px]">
-                <thead><tr><th>Date</th><th>Reference</th><th>Plan / automation</th><th>Selling price</th><th>Service charge</th><th>Cost price</th><th>Gross profit</th><th>Cumulative profit</th></tr></thead>
+                <thead><tr><th>Date</th><th>Reference</th><th>Plan / automation</th><th>Selling price</th><th>Cost price</th><th>Gross profit</th><th>Cumulative profit</th></tr></thead>
                 <tbody>
                     @forelse($report['transaction_rows'] as $row)
                         <tr>
                             <td>{{ $row['date'] }}</td><td class="font-mono text-xs">{{ $row['reference'] }}</td>
-                            <td><div>{{ $row['plan'] }}</div><div class="text-xs text-gray-500">{{ $row['automation'] }} · {{ $row['cost_source'] }}</div></td>
-                            <td>₦{{ number_format($row['selling_price'], 2) }}</td><td>₦{{ number_format($row['service_charge'], 2) }}</td><td>₦{{ number_format($row['cost_price'], 2) }}</td>
+                            <td><div>{{ $row['plan'] }}</div><div class="text-xs text-gray-500">{{ $row['plan_id'] ? 'ID '.$row['plan_id'].' · ' : '' }}{{ $row['automation'] }} · {{ $row['cost_source'] }}</div></td>
+                            <td>₦{{ number_format($row['selling_price'], 2) }}</td><td>₦{{ number_format($row['cost_price'], 2) }}</td>
                             <td class="{{ $row['gross_profit'] >= 0 ? 'text-success' : 'text-danger' }}">₦{{ number_format($row['gross_profit'], 2) }}</td><td>₦{{ number_format($row['cumulative_gross_profit'], 2) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="text-center py-8 text-gray-500">No successful transactions in this period.</td></tr>
+                        <tr><td colspan="7" class="text-center py-8 text-gray-500">No successful transactions in this period.</td></tr>
                     @endforelse
                 </tbody>
             </table>

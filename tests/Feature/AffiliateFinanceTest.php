@@ -245,13 +245,13 @@ it('produces a filtered profitability report without double-counting funding inc
         'category' => 'data',
     ]);
 
-    expect($report['summary']['transaction_gross_profit'])->toBe(320.0)
+    expect($report['summary']['transaction_gross_profit'])->toBe(300.0)
         ->and($report['summary']['funding_net_margin'])->toBe(20.0)
         ->and($report['summary']['commission_accrued'])->toBe(50.0)
         ->and($report['summary']['campaign_wallet_expense'])->toBe(25.0)
         ->and($report['summary']['campaign_funding_rewards_in_funding_margin'])->toBe(40.0)
         ->and($report['summary']['upline_funding_bonus_expense'])->toBe(30.0)
-        ->and($report['summary']['net_profit'])->toBe(235.0)
+        ->and($report['summary']['net_profit'])->toBe(215.0)
         ->and($report['summary']['campaign_liability_movement'])->toBe(75.0)
         ->and($report['summary']['current_bonus_wallet_liability'])->toBe(0.0);
 });
