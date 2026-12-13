@@ -64,6 +64,57 @@
     </div>
 
     <div class="box mt-5">
+        <div class="box-header"><h5 class="box-title">Profit reconciliation — how the final result was formed</h5></div>
+        <div class="box-body">
+            <p class="text-sm text-gray-500 mb-4">This is the audit trail from realised sales through funding margins and deductions. Funding margin already accounts for provider deductions and funding incentives, so those amounts are not deducted a second time.</p>
+            <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-3">
+                @foreach($report['reconciliation'] as $line)
+                    <div class="border rounded p-3 {{ $line['sign'] === '=' ? 'bg-gray-50 border-primary' : '' }}">
+                        <div class="flex justify-between gap-3"><span class="text-sm text-gray-600">{{ $line['sign'] }} {{ $line['label'] }}</span><strong class="{{ $line['amount'] < 0 ? 'text-danger' : ($line['sign'] === '=' ? 'text-primary' : 'text-gray-800') }}">₦{{ number_format($line['amount'], 2) }}</strong></div>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+
+    <div class="box mt-5">
+        <div class="box-header flex items-center justify-between"><h5 class="box-title">Transaction profit ledger</h5><span class="text-xs text-gray-500">Selling price + service charge − cost price = gross profit</span></div>
+        <div class="box-body overflow-auto">
+            <table class="ti-custom-table ti-custom-table-head min-w-[1100px]">
+                <thead><tr><th>Date</th><th>Reference</th><th>Plan / automation</th><th>Selling price</th><th>Service charge</th><th>Cost price</th><th>Gross profit</th><th>Cumulative profit</th></tr></thead>
+                <tbody>
+                    @forelse($report['transaction_rows'] as $row)
+                        <tr>
+                            <td>{{ $row['date'] }}</td><td class="font-mono text-xs">{{ $row['reference'] }}</td>
+                            <td><div>{{ $row['plan'] }}</div><div class="text-xs text-gray-500">{{ $row['automation'] }} · {{ $row['cost_source'] }}</div></td>
+                            <td>₦{{ number_format($row['selling_price'], 2) }}</td><td>₦{{ number_format($row['service_charge'], 2) }}</td><td>₦{{ number_format($row['cost_price'], 2) }}</td>
+                            <td class="{{ $row['gross_profit'] >= 0 ? 'text-success' : 'text-danger' }}">₦{{ number_format($row['gross_profit'], 2) }}</td><td>₦{{ number_format($row['cumulative_gross_profit'], 2) }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="8" class="text-center py-8 text-gray-500">No successful transactions in this period.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="box mt-5">
+        <div class="box-header flex items-center justify-between"><h5 class="box-title">Funding profit and deductions ledger</h5><span class="text-xs text-gray-500">Provider settlement − wallet credit = funding margin</span></div>
+        <div class="box-body overflow-auto">
+            <table class="ti-custom-table ti-custom-table-head min-w-[1000px]">
+                <thead><tr><th>Date</th><th>Reference</th><th>Provider</th><th>Customer paid</th><th>Provider deductions</th><th>Settlement</th><th>Wallet credit</th><th>Net margin</th><th>Cumulative margin</th></tr></thead>
+                <tbody>
+                    @forelse($report['funding_rows'] as $row)
+                        <tr><td>{{ $row['date'] }}</td><td class="font-mono text-xs">{{ $row['reference'] }}</td><td>{{ $row['provider'] }}</td><td>₦{{ number_format($row['customer_paid'], 2) }}</td><td>₦{{ number_format($row['provider_deduction'], 2) }}</td><td>₦{{ number_format($row['provider_settlement'], 2) }}</td><td>₦{{ number_format($row['wallet_credit'], 2) }}</td><td class="{{ $row['net_margin'] >= 0 ? 'text-success' : 'text-danger' }}">₦{{ number_format($row['net_margin'], 2) }}</td><td>₦{{ number_format($row['cumulative_net_margin'], 2) }}</td></tr>
+                    @empty
+                        <tr><td colspan="9" class="text-center py-8 text-gray-500">No successful funding transactions in this period.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="box mt-5">
         <div class="box-header"><h5 class="box-title">Service breakdown</h5></div>
         <div class="box-body overflow-auto">
             <table class="ti-custom-table ti-custom-table-head">

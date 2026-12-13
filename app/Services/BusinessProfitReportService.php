@@ -25,6 +25,7 @@ class BusinessProfitReportService
             ->with(['product_plan.automation'])
             ->where('status', '1')
             ->whereBetween('updated_at', [$from, $to])
+            ->orderBy('updated_at')
             ->when($category, fn (Builder $query) => $query->where('transaction_category', $category))
             ->when($automationId, fn (Builder $query) => $query->where('automation_id', $automationId));
 
@@ -34,6 +35,8 @@ class BusinessProfitReportService
         $serviceCharges = 0.0;
         $estimatedCostCount = 0;
         $categoryRows = [];
+        $transactionRows = [];
+        $cumulativeTransactionProfit = 0.0;
 
         foreach ($transactions as $transaction) {
             $purchaseRevenue = is_numeric($transaction->discounted_amount) && (float) $transaction->discounted_amount > 0
@@ -54,6 +57,28 @@ class BusinessProfitReportService
             $categoryRows[$key]['revenue'] += $purchaseRevenue + $serviceCharge;
             $categoryRows[$key]['cost'] += $cost;
             $categoryRows[$key]['gross_profit'] += ($purchaseRevenue + $serviceCharge) - $cost;
+
+            $grossProfit = ($purchaseRevenue + $serviceCharge) - $cost;
+            $cumulativeTransactionProfit += $grossProfit;
+            $transactionRows[] = [
+                'id' => $transaction->id,
+                'reference' => $transaction->txn_reference ?: $transaction->id,
+                'date' => substr((string) $transaction->updated_at, 0, 10),
+                'category' => $key,
+                'plan' => $transaction->product_plan?->plan_name
+                    ?? $transaction->product_plan?->name
+                    ?? 'Plan not recorded',
+                'automation' => $transaction->product_plan?->automation?->automation_name
+                    ?? 'Not recorded',
+                'selling_price' => round($purchaseRevenue, 2),
+                'service_charge' => round($serviceCharge, 2),
+                'total_revenue' => round($purchaseRevenue + $serviceCharge, 2),
+                'cost_price' => round($cost, 2),
+                'cost_source' => is_numeric($transaction->automation_plan_amount)
+                    && (float) $transaction->automation_plan_amount > 0 ? 'Recorded automation cost' : 'Plan cost estimate',
+                'gross_profit' => round($grossProfit, 2),
+                'cumulative_gross_profit' => round($cumulativeTransactionProfit, 2),
+            ];
         }
 
         $transactionGrossProfit = round($transactionRevenue - $providerCost, 2);
@@ -68,16 +93,34 @@ class BusinessProfitReportService
         $fundings = FundingWebhookPayload::query()
             ->where('funding_status', 'success')
             ->whereBetween('updated_at', [$from, $to])
+            ->orderBy('updated_at')
             ->when($fundingProvider, fn (Builder $query) => $query->where('funding_slug', $fundingProvider))
             ->get();
         $fundingPaid = 0.0;
         $fundingProviderSettlement = 0.0;
         $fundingWalletCredit = 0.0;
+        $fundingRows = [];
+        $cumulativeFundingMargin = 0.0;
 
         foreach ($fundings as $funding) {
+            $providerSettlement = $this->providerSettlement($funding);
+            $walletCredit = (float) $funding->amount_settled;
             $fundingPaid += (float) $funding->amount_paid;
-            $fundingProviderSettlement += $this->providerSettlement($funding);
-            $fundingWalletCredit += (float) $funding->amount_settled;
+            $fundingProviderSettlement += $providerSettlement;
+            $fundingWalletCredit += $walletCredit;
+            $fundingMargin = $providerSettlement - $walletCredit;
+            $cumulativeFundingMargin += $fundingMargin;
+            $fundingRows[] = [
+                'reference' => $funding->funding_reference ?? $funding->id,
+                'date' => substr((string) $funding->updated_at, 0, 10),
+                'provider' => $funding->funding_slug,
+                'customer_paid' => round((float) $funding->amount_paid, 2),
+                'provider_deduction' => round((float) $funding->amount_paid - $providerSettlement, 2),
+                'provider_settlement' => round($providerSettlement, 2),
+                'wallet_credit' => round($walletCredit, 2),
+                'net_margin' => round($fundingMargin, 2),
+                'cumulative_net_margin' => round($cumulativeFundingMargin, 2),
+            ];
         }
         $fundingNetMargin = round($fundingProviderSettlement - $fundingWalletCredit, 2);
 
@@ -122,6 +165,14 @@ class BusinessProfitReportService
         );
         $campaignLiabilityMovement = round($campaignAwards - $campaignWalletExpense - $campaignExpired, 2);
         $currentBonusWalletLiability = round((float) User::query()->sum('bonus_wallet'), 2);
+        $reconciliation = [
+            ['label' => 'Transaction gross profit', 'amount' => $transactionGrossProfit, 'sign' => '+'],
+            ['label' => 'Funding net margin (settlement less wallet credit)', 'amount' => $fundingNetMargin, 'sign' => '+'],
+            ['label' => 'Accrued referral commissions', 'amount' => -$commissionAccrued, 'sign' => '−'],
+            ['label' => 'Campaign wallet rewards converted', 'amount' => -$campaignWalletExpense, 'sign' => '−'],
+            ['label' => 'Upline funding bonuses', 'amount' => -$uplineBonusExpense, 'sign' => '−'],
+            ['label' => 'Final estimated net profit', 'amount' => $netProfit, 'sign' => '='],
+        ];
 
         return [
             'filters' => [
@@ -162,6 +213,17 @@ class BusinessProfitReportService
                 'provider_settlement' => round($fundingProviderSettlement, 2),
                 'wallet_credit' => round($fundingWalletCredit, 2),
                 'net_margin' => $fundingNetMargin,
+            ],
+            'transaction_rows' => $transactionRows,
+            'funding_rows' => $fundingRows,
+            'reconciliation' => $reconciliation,
+            'bonus_breakdown' => [
+                'campaign_wallet_expense' => $campaignWalletExpense,
+                'campaign_funding_rewards_in_funding_margin' => $campaignFundingRewards,
+                'campaign_awards' => $campaignAwards,
+                'expired_bonus_released' => $campaignExpired,
+                'upline_funding_bonus_expense' => $uplineBonusExpense,
+                'current_bonus_wallet_liability' => $currentBonusWalletLiability,
             ],
             'categories' => collect($categoryRows)->map(fn (array $row, string $name) => [
                 'category' => $name,

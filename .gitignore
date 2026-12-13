@@ -35,6 +35,11 @@ yarn-error.log
 /tools/mymtn-web-browser-helper/node_modules/
 /tools/mymtn-web-browser-helper/.browser-profile/
 
+# Local provider-research tools and exported archives; never deploy or commit captures.
+/tools/mymtn-auth0-client-id-extractor/
+/tools/mymtn-web-browser-helper/
+/mymtn-biometric-harness.zip
+
 # Private API research may contain local captures and runtime credentials.
 /storage/app/private/api-research/
 
